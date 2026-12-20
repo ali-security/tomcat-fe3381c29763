@@ -704,10 +704,11 @@ class Stream extends AbstractNonZeroStream implements HeaderEmitter {
             log.debug(sm.getString("stream.recycle", getConnectionId(), getIdAsString()));
         }
         int remaining;
-        // May be null if stream was closed before any DATA frames were processed.
+        // May be null if stream was closed before any DATA frames were processed. The client then still has the whole
+        // stream window available.
         ByteBuffer inputByteBuffer = getInputByteBuffer();
         if (inputByteBuffer == null) {
-            remaining = 0;
+            remaining = handler.getLocalSettings().getInitialWindowSize();
         } else {
             remaining = inputByteBuffer.remaining();
         }
