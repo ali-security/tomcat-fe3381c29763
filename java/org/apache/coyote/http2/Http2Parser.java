@@ -275,6 +275,8 @@ class Http2Parser {
             onHeadersComplete(streamId);
         } else {
             headersCurrentStream = streamId;
+            // Validate the headers so far
+            hpackDecoder.getHeaderEmitter().validateHeaders();
         }
     }
 
@@ -450,6 +452,9 @@ class Http2Parser {
         if (endOfHeaders) {
             headersCurrentStream = -1;
             onHeadersComplete(streamId);
+        } else {
+            // Validate the headers so far
+            hpackDecoder.getHeaderEmitter().validateHeaders();
         }
     }
 
@@ -613,20 +618,34 @@ class Http2Parser {
                     Http2Error.COMPRESSION_ERROR);
         }
 
-        // Delay validation (and triggering any exception) until this point
-        // since all the headers still have to be read if a StreamException is
-        // going to be thrown.
-        hpackDecoder.getHeaderEmitter().validateHeaders();
+        try {
+            // Validate the headers once complete. This must happen after the
+            // check for left over data above so that a truncated HPACK field
+            // is always treated as a connection error rather than allowing a
+            // stream error to be reported while the HPACK state is corrupt.
+            hpackDecoder.getHeaderEmitter().validateHeaders();
 
-        synchronized (output) {
-            output.headersEnd(streamId);
+            synchronized (output) {
+                output.headersEnd(streamId);
 
-            if (headersEndStream) {
-                output.receivedEndOfStream(streamId);
-                headersEndStream = false;
+                if (headersEndStream) {
+                    output.receivedEndOfStream(streamId);
+                    headersEndStream = false;
+                }
             }
+        } catch (StreamException se) {
+            // The block is abandoned. The header buffer is known to be empty
+            // but reset the state as happens when a block completes normally.
+            headersEndStream = false;
+            resetHeaderReadBuffer();
+            throw se;
         }
 
+        resetHeaderReadBuffer();
+    }
+
+
+    private void resetHeaderReadBuffer() {
         // Reset size for new request if the buffer was previously expanded
         if (headerReadBuffer.capacity() > Constants.DEFAULT_HEADER_READ_BUFFER_SIZE) {
             headerReadBuffer = ByteBuffer.allocate(Constants.DEFAULT_HEADER_READ_BUFFER_SIZE);
