@@ -18,6 +18,17 @@ language: java
 jdk: oraclejdk11
 arch: arm64
 
+# One job per connector: the full suite on all three connectors in a single job
+# exceeds what one Travis job can run in time.
+env:
+  - TEST_NIO=true  TEST_NIO2=false TEST_APR=false
+  - TEST_NIO=false TEST_NIO2=true  TEST_APR=false
+  - TEST_NIO=false TEST_NIO2=false TEST_APR=true
+  # JDK 17 and 21: the suites whose patched code has Java 16+ only paths (Unix domain
+  # sockets, the Java 12+/16+/21 handling of the canonical file name cache)
+  - TEST_NIO=true  TEST_NIO2=false TEST_APR=false TEST_JDK=17 TEST_NAME=org/apache/tomcat/util/net/TestNioEndpointUnixDomainSocket.java,org/apache/tomcat/util/compat/Test*.java,org/apache/catalina/webresources/Test*.java
+  - TEST_NIO=true  TEST_NIO2=false TEST_APR=false TEST_JDK=21 TEST_NAME=org/apache/tomcat/util/net/TestNioEndpointUnixDomainSocket.java,org/apache/tomcat/util/compat/Test*.java,org/apache/catalina/webresources/Test*.java
+
 addons:
     apt:
       packages:
@@ -36,11 +47,13 @@ install:
     - echo $ARCH
     - JDK_X64="https://github.com/adoptium/temurin11-binaries/releases/download/jdk-11.0.15%2B10/OpenJDK11U-jdk_x64_linux_hotspot_11.0.15_10.tar.gz"
     - JDK_ARM64="https://github.com/adoptium/temurin11-binaries/releases/download/jdk-11.0.15%2B10/OpenJDK11U-jdk_aarch64_linux_hotspot_11.0.15_10.tar.gz"
+    - if test "X$TEST_JDK" = "X17"; then JDK_X64="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_x64_linux_hotspot_17.0.13_11.tar.gz"; JDK_ARM64="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_aarch64_linux_hotspot_17.0.13_11.tar.gz"; fi
+    - if test "X$TEST_JDK" = "X21"; then JDK_X64="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.5%2B11/OpenJDK21U-jdk_x64_linux_hotspot_21.0.5_11.tar.gz"; JDK_ARM64="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.5%2B11/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.5_11.tar.gz"; fi
     - if test "X$ARCH" = "Xaarch64"; then JDK_URL=$JDK_ARM64; else JDK_URL=$JDK_X64; fi
     - wget -q $JDK_URL && tar xzf OpenJDK*.tar.gz
-    - mv jdk-11* jdk
+    - mv jdk-[0-9]* jdk
     - export JAVA_HOME=`pwd`/jdk
-    - wget -q https://mirrors.netix.net/apache/ant/binaries/apache-ant-1.10.12-bin.tar.gz && tar xzf apache-ant-*-bin.tar.gz
+    - wget -q -c --tries=10 --waitretry=10 --retry-connrefused --timeout=60 https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.12-bin.tar.gz && tar xzf apache-ant-*-bin.tar.gz
     - export ANT_HOME=`pwd`/apache-ant-1.10.12
     - export PATH="$JAVA_HOME/bin:$ANT_HOME/bin:$PATH"
     - java -version
@@ -54,7 +67,7 @@ install:
     - make
     - make install
     - export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HOME/tmp/apr-build/lib"
-    - git clone -q -b 1.2.x --single-branch https://github.com/apache/tomcat-native.git $HOME/tmp/tomcat-native
+    - git clone -q -b 1.2.35 --single-branch https://github.com/apache/tomcat-native.git $HOME/tmp/tomcat-native
     - cd $HOME/tmp/tomcat-native/native
     - sh buildconf --with-apr=$HOME/tmp/apr
     - ./configure --with-apr=$HOME/tmp/apr --with-java-home=$JAVA_HOME --with-ssl=yes --prefix=$HOME/tmp/tomcat-native-build
@@ -68,6 +81,11 @@ install:
     - echo "test.excludePerformance=true" >> build.properties
     - echo "test.openssl.path=/dev/null/openssl" >> build.properties
     - echo "test.apr.loc=$HOME/tmp/tomcat-native-build/lib" >> build.properties
+    - echo "execute.test.nio=$TEST_NIO" >> build.properties
+    - echo "execute.test.nio2=$TEST_NIO2" >> build.properties
+    - echo "execute.test.apr=$TEST_APR" >> build.properties
+    - if test -n "$TEST_NAME"; then echo "test.name=$TEST_NAME" >> build.properties; fi
+    - bash ./.travis/makeTestCerts.sh
 
 
 script:
