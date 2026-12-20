@@ -40,6 +40,28 @@ public abstract class Authenticator {
             Map<String, Object> UserProperties) throws AuthenticationException;
 
     /**
+     * Generate the authentication header that will be sent to the server.
+     * <p>
+     * The default implementation delegates to
+     * {@link #getAuthorization(String, String, Map)} so that existing
+     * {@link Authenticator} implementations that only override the three
+     * argument method continue to work without modification. Subclasses for
+     * which the request method is significant (e.g. HTTP Digest) should
+     * override this method.
+     *
+     * @param method The request method
+     * @param requestUri The request URI
+     * @param WWWAuthenticate The server auth challenge
+     * @param UserProperties The user information
+     * @return The auth header
+     * @throws AuthenticationException When an error occurs
+     */
+    public String getAuthorization(String method, String requestUri, String WWWAuthenticate,
+            Map<String, Object> UserProperties) throws AuthenticationException {
+        return getAuthorization(requestUri, WWWAuthenticate, UserProperties);
+    }
+
+    /**
      * Get the authentication method.
      * @return the auth scheme
      */
